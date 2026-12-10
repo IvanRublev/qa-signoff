@@ -14,6 +14,7 @@ Usage:
     node qa-browse-app.mjs check          READY (exit 0), or NEEDS_SETUP and the commands to run (exit 2)
     node qa-browse-app.mjs min-playwright  the oldest Playwright version this skill works with, e.g. 1.49.0
     node qa-browse-app.mjs devices "<Playwright profile>"...   desktop:/mobile: breakpoint lines, no daemon
+    node qa-browse-app.mjs env-check <VAR>...   "<VAR>: set" or "<VAR>: missing" per name, never a value
     node qa-browse-app.mjs --self-test
 
 Exit codes: 0 ok; 1 the command failed; 2 setup or usage error.
@@ -124,6 +125,30 @@ function stateDir() {
 }
 
 const SESSION_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
+// A variable's value for fill-env and env-check: this process's environment, then `.env` in dir
+// (KEY=value, optional `export `, single or double quotes, `#` comment lines and trailing ` #` comments). '' counts as unset.
+function envValue(dir, name) {
+  if (process.env[name]) return process.env[name];
+  let text;
+  try { text = fs.readFileSync(path.join(dir, '.env'), 'utf8'); } catch { return undefined; }
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/);
+    if (m?.[1] === name) return (/^["']/.test(m[2]) ? m[2].replace(/^(["'])(.*?)\1(?:\s+#.*)?$/, '$2') : m[2].replace(/\s+#.*$/, '')) || undefined;
+  }
+}
+
+// The values of the variables a fill-env call names, read here in the client: the daemon may have started
+// with another environment, and runs in another folder.
+function fillEnvValues(dir, argv, stdin) {
+  let steps = [argv];
+  if (argv[0] === 'chain') { try { steps = JSON.parse(stdin); } catch { return {}; } }
+  const names = (Array.isArray(steps) ? steps : []).filter((st) => Array.isArray(st) && st[0] === 'fill-env' && st[2]).map((st) => String(st[2]));
+  return Object.fromEntries(names.map((n) => [n, envValue(dir, n)]).filter(([, v]) => v));
+}
+
+// An error message with every secret value of this call replaced, whatever the browser library echoed.
+const scrub = (msg, env) => Object.values(env || {}).reduce((m, v) => m.split(v).join('[redacted]'), msg);
 
 // One named session: a browser context of the daemon's Chromium. Its commands (COMMANDS below) run one at a time.
 class Session {
@@ -252,7 +277,7 @@ async function serve(dir) {
     exitIfDone();
   };
   // Run a command in its session, creating the session first if needed (restart: always).
-  async function handle(name, args, stdin) {
+  async function handle(name, args, stdin, env) {
     let s = sessions.get(name);
     const fresh = !s || args[0] === 'restart';
     if (fresh) {
@@ -264,7 +289,7 @@ async function serve(dir) {
     clearTimeout(s.idle);
     s.idle = setTimeout(() => drop(name), IDLE_MS);
     if (args[0] === 'restart') return { ok: true, out: `restarted session ${name}` };
-    const reply = await runCommand(s, args, stdin);
+    const reply = await runCommand(s, args, stdin, env);
     // device resets the session anyway, so a new one needs no warning there
     if (fresh && args[0] !== 'device') reply.warn = [`started a new qa-browse-app session "${name}" (cookies, device and tabs reset)`, reply.warn];
     return reply;
@@ -277,8 +302,8 @@ async function serve(dir) {
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
-      let session, args, stdin;
-      try { ({ session, args, stdin } = JSON.parse(body)); } catch {}
+      let session, args, stdin, env;
+      try { ({ session, args, stdin, env } = JSON.parse(body)); } catch {}
       const named = typeof session === 'string' && SESSION_NAME.test(session);
       const free = ['ping', 'status', 'stop'].includes(args?.[0]); // these may go without a session
       if (!Array.isArray(args) || (session !== undefined && !named) || (!named && !free)) return res.writeHead(400).end();
@@ -298,7 +323,7 @@ async function serve(dir) {
         reply({ ok: true, out: sessions.has(session) ? `stopped session ${session}` : `no session ${session}` });
         return drop(session);
       }
-      const queue = (queues.get(session) || Promise.resolve()).then(() => handle(session, args, stdin))
+      const queue = (queues.get(session) || Promise.resolve()).then(() => handle(session, args, stdin, env))
         .catch((e) => ({ ok: false, out: e.message.split('\n')[0] })).then(reply);
       queues.set(session, queue);
       queue.then(() => { if (queues.get(session) === queue) queues.delete(session); });
@@ -322,21 +347,21 @@ async function serve(dir) {
   return new Promise(() => {});
 }
 
-async function runCommand(session, args, stdin) {
+async function runCommand(session, args, stdin, env) {
   const [cmd, ...rest] = args;
   const spec = COMMANDS[cmd];
   session.warning = undefined;
-  if (cmd === 'chain') return runChain(session, stdin);
+  if (cmd === 'chain') return runChain(session, stdin, env);
   try {
     if (!spec) throw new UsageError(`unknown command: ${cmd} (see --help)`);
-    const out = await spec.run(session, rest, stdin);
-    return { ok: true, out: typeof out === 'string' ? out : JSON.stringify(out, null, 2), warn: session.warning };
+    const out = await spec.run(session, rest, env);
+    return { ok: true, out: scrub(typeof out === 'string' ? out : JSON.stringify(out, null, 2), env), warn: session.warning };
   } catch (e) {
-    return { ok: false, usage: e instanceof UsageError, out: e.message.split('\n')[0] };
+    return { ok: false, usage: e instanceof UsageError, out: scrub(e.message.split('\n')[0], env) };
   }
 }
 
-async function runChain(session, stdin) {
+async function runChain(session, stdin, env) {
   let steps;
   try { steps = JSON.parse(stdin || ''); } catch { steps = null; }
   if (!Array.isArray(steps) || !steps.every(Array.isArray)) {
@@ -348,7 +373,7 @@ async function runChain(session, stdin) {
       results.push({ cmd: step[0], ok: false, out: `${step[0]} can't run inside chain` });
       break;
     }
-    const r = await runCommand(session, step.map(String));
+    const r = await runCommand(session, step.map(String), undefined, env);
     results.push({ cmd: step[0], ok: r.ok, out: r.out });
     if (!r.ok) break;
   }
@@ -397,13 +422,23 @@ const COMMANDS = {
     await (await s.locate(sel)).first().fill(value.join(' '));
     return `Filled ${sel}`;
   } },
+  'fill-env': { usage: 'fill-env <sel|@ref> <VAR>', about: 'Replace an input\'s value with the variable VAR (process environment, then .env); the value is never printed',
+    async run(s, [sel, name], env) {
+      if (!sel || !name) throw new UsageError('usage: fill-env <sel|@ref> <VAR>');
+      if (!env?.[name]) throw new Error(`fill-env: ${name} is not set or is empty (process environment or .env)`);
+      await (await s.locate(sel)).first().fill(env[name]);
+      return `Filled ${sel} from ${name}`;
+    } },
+  'env-check': { usage: 'env-check <VAR>...', about: 'Per variable: "<VAR>: set" or "<VAR>: missing"; never a value',
+    run: () => { throw new Error('env-check runs in the client, outside the daemon'); } },
   press: { usage: 'press <key>', about: 'Press a key on the focused element (Enter, Tab, Escape, …)', async run(s, [key]) {
     if (!key) throw new UsageError('usage: press <key>');
     await (await s.page()).keyboard.press(key);
     return `Pressed ${key}`;
   } },
-  cookies: { usage: 'cookies', about: 'Every cookie of the session as JSON', async run(s) {
-    return s.context.cookies();
+  cookies: { usage: 'cookies [--show-values]', about: 'Every cookie of the session as JSON, values redacted unless --show-values', async run(s, args) {
+    const { flags } = parseFlags(args, { '--show-values': true });
+    return (await s.context.cookies()).map((c) => (flags['--show-values'] ? c : { ...c, value: '[redacted]' }));
   } },
   device: { usage: 'device "<Playwright profile>"',
     about: `Emulate a Playwright device profile (viewport, user agent, isMobile, touch, scale up to ${MAX_SCALE}) in Chromium; starts a clean session with one blank tab`,
@@ -543,15 +578,21 @@ const COMMANDS = {
     if (parseFlags(args, { '--clear': true }).flags['--clear']) { s.dialogLog = []; return 'cleared'; }
     return s.dialogLog.join('\n');
   } },
-  storage: { usage: 'storage | storage set <key> <value>', about: 'localStorage and sessionStorage as JSON, or set a localStorage key',
-    async run(s, [sub, key, ...value]) {
+  storage: { usage: 'storage [--show-values] | storage set <key> <value>', about: 'localStorage and sessionStorage as JSON, values redacted unless --show-values; or set a localStorage key',
+    async run(s, args) {
+      const [sub, key, ...value] = args;
       const root = await s.root();
       if (sub === 'set') {
         if (!key) throw new UsageError('usage: storage set <key> <value>');
         await root.evaluate(([k, v]) => localStorage.setItem(k, v), [key, value.join(' ')]);
         return `Set ${key}`;
       }
-      return root.evaluate(() => ({ localStorage: { ...localStorage }, sessionStorage: { ...sessionStorage } }));
+      const { flags } = parseFlags(args, { '--show-values': true });
+      const show = flags['--show-values'];
+      return root.evaluate((show) => {
+        const dump = (st) => Object.fromEntries(Object.keys(st).map((k) => [k, show ? st.getItem(k) : '[redacted]']));
+        return { localStorage: dump(localStorage), sessionStorage: dump(sessionStorage) };
+      }, show);
     } },
   perf: { usage: 'perf', about: 'Page load timings in ms', async run(s) {
     return (await s.page()).evaluate(() => {
@@ -736,6 +777,9 @@ async function navigated(s, response) {
 }
 
 async function evaluate(s, source, out) {
+  if (/document\s*(\.\s*cookie|\[\s*['"`]cookie)/.test(source)) {
+    throw new Error('refused: js and eval do not read document.cookie; use `cookies --show-values` for cookie values');
+  }
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`evaluate timed out after ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
@@ -962,6 +1006,11 @@ async function main(argv) {
     if (cmd === 'check') { console.log(await check(dir)); return 0; }
     if (cmd === 'min-playwright') { console.log(MIN_PLAYWRIGHT); return 0; }
     if (cmd === 'devices') { console.log(devices(dir, argv.slice(1))); return 0; }
+    if (cmd === 'env-check') {
+      if (argv.length < 2) throw new UsageError('usage: env-check <VAR>...');
+      console.log(argv.slice(1).map((n) => `${n}: ${envValue(dir, n) ? 'set' : 'missing'}`).join('\n'));
+      return 0;
+    }
     if (session !== undefined && !SESSION_NAME.test(session)) {
       throw new UsageError(`invalid session name "${session}": use ASCII letters, digits, - and _ (up to 64)`);
     }
@@ -978,8 +1027,9 @@ async function main(argv) {
       console.log(reply?.ok ? reply.out : session === undefined || all ? 'not running' : `no session ${session}`);
       return 0;
     }
-    const state = await ensureDaemon(dir);
     payload.stdin = cmd === 'chain' ? fs.readFileSync(0, 'utf8') : undefined;
+    payload.env = fillEnvValues(dir, argv, payload.stdin);
+    const state = await ensureDaemon(dir);
     // A daemon that exited before answering never ran the command: start one and retry. A connection lost after
     // the answer began fails instead, since the command may have run.
     const reply = await post(state, payload).catch(async (e) => {
@@ -1000,11 +1050,11 @@ async function main(argv) {
 // ---------------------------------------------------------------- self-test
 
 // The fixture app: / (links, a modal, a form), /login (sets sid), /home (needs sid), /logout.
-const SET_STORAGE = `(async () => { document.cookie = 'c=1; path=/'; localStorage.setItem('l', '1');
+const SET_STORAGE = `(async () => { localStorage.setItem('l', '1');
   sessionStorage.setItem('s', '1'); await new Promise((r) => { const q = indexedDB.open('db', 1);
   q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onsuccess = () => { const t = q.result.transaction('s', 'readwrite');
   t.objectStore('s').put('1', 'k'); t.oncomplete = () => { q.result.close(); r(); }; }; }); return 'set'; })()`;
-const READ_STORAGE = `(async () => ({ cookie: document.cookie, l: localStorage.getItem('l'), s: sessionStorage.getItem('s'),
+const READ_STORAGE = `(async () => ({ l: localStorage.getItem('l'), s: sessionStorage.getItem('s'),
   idb: await new Promise((r) => { const q = indexedDB.open('db'); // an upgrade means no db: abort, don't create one
     q.onupgradeneeded = () => q.transaction.abort(); q.onerror = () => r(null); q.onsuccess = () => { const db = q.result;
     const g = db.transaction('s').objectStore('s').get('k'); g.onsuccess = () => { db.close(); r(g.result ?? null); }; }; }) }))()`;
@@ -1128,8 +1178,8 @@ async function selfTest() {
       await a('js', SET_STORAGE);
       const ref = (await a('snapshot', '-i')).match(/(@e\d+) \[button\] "Save"/)?.[1];
       assert.match(await b('snapshot', '-i'), /"Log in"/); // b's snapshot leaves a's refs alone
-      assert.deepEqual(JSON.parse(await b('js', READ_STORAGE)), { cookie: '', l: null, s: null, idb: null });
-      assert.deepEqual(JSON.parse(await a('js', READ_STORAGE)), { cookie: 'c=1', l: '1', s: '1', idb: '1' });
+      assert.deepEqual(JSON.parse(await b('js', READ_STORAGE)), { l: null, s: null, idb: null });
+      assert.deepEqual(JSON.parse(await a('js', READ_STORAGE)), { l: '1', s: '1', idb: '1' });
       assert.equal((await a('js', 'innerWidth')).trim(), '393');
       assert.equal((await b('js', 'innerWidth')).trim(), '1280');
       await a('click', ref);
@@ -1296,7 +1346,11 @@ async function selfTest() {
       await ok('press', 'Enter');
       await ok('wait', '--load');
       assert.equal((await ok('url')).trim(), `${base}/home`);
-      assert.match(await ok('cookies'), /"name": "sid"/);
+      const redacted = await ok('cookies');
+      assert.match(redacted, /"name": "sid"/);
+      assert.match(redacted, /\[redacted\]/);
+      assert.doesNotMatch(redacted, /s3cret/);
+      assert.match(await ok('cookies', '--show-values'), /s3cret/);
       await ok('goto', `${base}/logout`);
       assert.doesNotMatch(await ok('cookies'), /"name": "sid"/);
     },
@@ -1422,12 +1476,14 @@ async function selfTest() {
     'device clears cookies and all storage, leaves one blank tab, keeps extra headers': async () => {
       await ok('goto', `${base}/`);
       await ok('js', SET_STORAGE);
+      await ok('cookie', 'c=1');
       await ok('newtab', `${base}/other`);
       await ok('header', 'X-Test:kept');
       await ok('device', 'Pixel 5');
       assert.match(await ok('tabs'), /^\* 1 +about:blank\n?$/);
       await ok('goto', `${base}/`);
-      assert.deepEqual(JSON.parse(await ok('js', READ_STORAGE)), { cookie: '', l: null, s: null, idb: null });
+      assert.deepEqual(JSON.parse(await ok('js', READ_STORAGE)), { l: null, s: null, idb: null });
+      assert.equal((await ok('cookies')).trim(), '[]');
       await ok('goto', `${base}/echo`);
       assert.match(await ok('text'), /x-test=kept/);
       await ok('device', 'Desktop Chrome');
@@ -1440,7 +1496,7 @@ async function selfTest() {
         assert.match(await ok(...cmd), /; session cleared\n$/);
         assert.match(await ok('tabs'), /^\* 1 +about:blank\n?$/, cmd[0]);
         await ok('goto', `${base}/`);
-        assert.deepEqual(JSON.parse(await ok('js', READ_STORAGE)), { cookie: '', l: null, s: null, idb: null }, cmd[0]);
+        assert.deepEqual(JSON.parse(await ok('js', READ_STORAGE)), { l: null, s: null, idb: null }, cmd[0]);
       }
       await ok('device', 'Desktop Chrome');
     },
@@ -1448,7 +1504,7 @@ async function selfTest() {
       await ok('goto', `${base}/`);
       await ok('js', SET_STORAGE);
       await ok('viewport', '800x600');
-      assert.deepEqual(JSON.parse(await ok('js', READ_STORAGE)), { cookie: 'c=1', l: '1', s: '1', idb: '1' });
+      assert.deepEqual(JSON.parse(await ok('js', READ_STORAGE)), { l: '1', s: '1', idb: '1' });
       await ok('device', 'Desktop Chrome');
     },
     'device caps the scale at 3 with a warning': async () => {
@@ -1502,8 +1558,12 @@ async function selfTest() {
       assert.match(await ok('attrs', '#t'), /"data-x": "1"/);
       assert.equal((await ok('is', 'visible', 'h1')).trim(), 'true');
       assert.equal((await ok('is', 'checked', 'h1')).trim(), 'false');
-      await ok('storage', 'set', 'k', 'v');
-      assert.match(await ok('storage'), /"k": "v"/);
+      await ok('storage', 'set', 'k', 'lsval-1');
+      const st = await ok('storage');
+      assert.match(st, /"k"/);
+      assert.match(st, /\[redacted\]/);
+      assert.doesNotMatch(st, /lsval-1/);
+      assert.match(await ok('storage', '--show-values'), /"k": "lsval-1"/);
       assert.match(await ok('perf'), /"domContentLoaded"/);
     },
     'interaction: select, type, hover, scroll, upload, tap': async () => {
@@ -1631,6 +1691,87 @@ async function selfTest() {
       assert.equal((await ok('url')).trim(), `${base}/home`);
       assert.equal(await ok('restart'), 'restarted session t\n');
       assert.match(await status(), /^t: 1 tab\(s\), active about:blank/m);
+    },
+    'fill-env fills from the process env, then .env; redacts the value everywhere': async () => {
+      const dir = path.join(tmp, 'envproj');
+      fs.mkdirSync(dir);
+      fs.symlinkSync(path.join(process.cwd(), 'node_modules'), path.join(dir, 'node_modules'));
+      const PW = 'pw-from-env';
+      const inDir = (args, extra = {}, cwd = dir) => sh(['--session', 't', ...args], { cwd, env: { ...env, ...extra } });
+      const login = async (r) => {
+        assert.equal(r.code, 0, r.out + r.err);
+        assert.ok(!(r.out + r.err).includes(PW));
+        await ok('press', 'Enter');
+        await ok('wait', '--load');
+        assert.equal((await ok('url')).trim(), `${base}/home`);
+        await ok('goto', `${base}/logout`);
+        await ok('goto', `${base}/login`);
+      };
+      await ok('goto', `${base}/login`);
+      await ok('fill', 'input[name=u]', 'admin');
+      await login(await inDir(['fill-env', 'input[name=p]', 'QA_TEST_PW'], { QA_TEST_PW: PW }));
+      assert.equal(JSON.parse(await ok('js', 'JSON.stringify(document.querySelector("input[name=p]").value)')), '');
+      fs.writeFileSync(path.join(dir, '.env'), `# c\nexport QA_TEST_PW="${PW}"\nOTHER=x\n`);
+      await ok('fill', 'input[name=u]', 'admin');
+      await login(await inDir(['fill-env', 'input[name=p]', 'QA_TEST_PW']));
+      fs.writeFileSync(path.join(dir, '.env'), "QA_TEST_PW='dotenv-loses'\n"); // the process env wins
+      await ok('fill', 'input[name=u]', 'admin');
+      await login(await inDir(['fill-env', 'input[name=p]', 'QA_TEST_PW'], { QA_TEST_PW: PW }));
+      // inside chain
+      await ok('fill', 'input[name=u]', 'admin');
+      const ch = await inDir(['chain'], { QA_TEST_PW: PW });
+      assert.equal(ch.code, 2); // chain without stdin: usage error, no value
+      const chain = await new Promise((resolve) => {
+        const p = spawn(process.execPath, [SELF, '--session', 't', 'chain'], { cwd: dir, env: { ...env, QA_TEST_PW: PW } });
+        let out = '';
+        p.stdout.on('data', (d) => { out += d; });
+        p.stderr.on('data', (d) => { out += d; });
+        p.on('close', (code) => resolve({ code, out, err: '' }));
+        p.stdin.end(JSON.stringify([['fill-env', 'input[name=p]', 'QA_TEST_PW'], ['press', 'Enter']]));
+      });
+      await login(chain);
+      // unset and empty
+      for (const [extra, label] of [[{}, 'unset'], [{ QA_EMPTY_PW: '' }, 'empty']]) {
+        const r = await inDir(['fill-env', 'input[name=p]', label === 'unset' ? 'QA_UNSET_PW' : 'QA_EMPTY_PW'], extra);
+        assert.equal(r.code, 1, label);
+        assert.match(r.err, label === 'unset' ? /QA_UNSET_PW/ : /QA_EMPTY_PW/);
+      }
+      // a selector that matches nothing: the value is in the library's call log, never in our output
+      const bad = await inDir(['fill-env', 'input[name=nope]', 'QA_TEST_PW'], { QA_TEST_PW: PW });
+      assert.equal(bad.code, 1);
+      assert.ok(!(bad.out + bad.err).includes(PW));
+      const badChain = await new Promise((resolve) => {
+        const p = spawn(process.execPath, [SELF, '--session', 't', 'chain'], { cwd: dir, env: { ...env, QA_TEST_PW: PW } });
+        let out = '';
+        p.stdout.on('data', (d) => { out += d; });
+        p.stderr.on('data', (d) => { out += d; });
+        p.on('close', (code) => resolve({ code, out }));
+        p.stdin.end(JSON.stringify([['fill-env', 'input[name=nope]', 'QA_TEST_PW']]));
+      });
+      assert.notEqual(badChain.code, 0);
+      assert.ok(!badChain.out.includes(PW));
+      for (const f of fs.readdirSync(tmp)) {
+        const full = path.join(tmp, f);
+        if (fs.statSync(full).isFile()) assert.ok(!fs.readFileSync(full, 'utf8').includes(PW), f);
+      }
+    },
+    'env-check prints set or missing and never a value': async () => {
+      const r = await sh(['env-check', 'QA_TEST_PW', 'MISSING_VAR', 'QA_EMPTY_PW'], { env: { ...env, QA_TEST_PW: 'pw-from-env', QA_EMPTY_PW: '' } });
+      assert.equal(r.code, 0, r.err);
+      assert.equal(r.out, 'QA_TEST_PW: set\nMISSING_VAR: missing\nQA_EMPTY_PW: missing\n');
+      assert.ok(!r.out.includes('pw-from-env'));
+    },
+    'js and eval refuse document.cookie and name cookies --show-values': async () => {
+      await ok('goto', `${base}/login`);
+      const r = await run(['js', 'document.cookie']);
+      assert.equal(r.code, 1);
+      assert.match(r.err, /cookies --show-values/);
+      const file = path.join(tmp, 'cookie.js');
+      fs.writeFileSync(file, 'document . cookie');
+      const e = await run(['eval', file]);
+      assert.equal(e.code, 1);
+      assert.match(e.err, /cookies --show-values/);
+      assert.equal((await ok('js', 'document.title')).trim(), 'Fixture');
     },
     'every command is in SKILL.md': async () => {
       const skill = fs.readFileSync(path.join(path.dirname(SELF), '..', 'SKILL.md'), 'utf8');

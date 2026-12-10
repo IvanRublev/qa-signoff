@@ -1,6 +1,6 @@
 {
   "$schema": "https://open-plugins.com/schemas/1.0.0/plugin.schema.json",
   "name": "qa-signoff",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Crawl a web app per role and device, write a QA spec, turn it into reviewed test cases, and write the Playwright tests."
 }
