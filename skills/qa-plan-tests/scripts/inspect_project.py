@@ -8,6 +8,10 @@ in qa-spec.md, and any example tests Playwright's setup left behind.
 Usage:
     python3 inspect_project.py [<project root>] [--app <app code folder>]    default root: the current folder
     python3 inspect_project.py --self-test
+
+Credential handling, by design: from the project's credential files it reads only the key names (the text before the `=`), to
+list the roles that have both a `<ROLE>_USERNAME` and a `<ROLE>_PASSWORD`, and checks with `git check-ignore` that git ignores
+those files. No value reaches its output, and it opens no network connection.
 """
 import json
 import re
@@ -16,6 +20,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from creds import ENV_FILE, SEED_FILE
 
 CONFIGS = ('playwright.config.ts', 'playwright.config.js', 'playwright.config.mts', 'playwright.config.mjs',
            'playwright.config.cts', 'playwright.config.cjs')
@@ -52,7 +58,7 @@ def env_roles(root):
     """`<ROLE>_USERNAME` with a `<ROLE>_PASSWORD` is a role: SUPER_ADMIN gives `Super admin`. Read from `.env-seed`,
     the credentials template every worktree copies to `.env`, and from `.env`."""
     roles = []
-    for name in ('.env-seed', '.env'):
+    for name in (SEED_FILE, ENV_FILE):
         try:
             keys = [line.split('=', 1)[0].strip() for line in (root / name).read_text(encoding='utf-8').splitlines()
                     if '=' in line and not line.lstrip().startswith('#')]
@@ -72,7 +78,7 @@ def env_files(root):
         except (OSError, subprocess.SubprocessError):
             return False
     return {name: {'exists': (root / name.rstrip('/')).exists(), 'ignored': ignored(name)}
-            for name in ('.env-seed', '.env', '.auth/')}
+            for name in (SEED_FILE, ENV_FILE, '.auth/')}
 
 
 def _names(text):
@@ -390,7 +396,7 @@ def _self_test():
             self.assertIsNone(inspect(self.root)['playwright']['dependency'])
 
         def test_roles_come_from_username_and_password_pairs_in_env(self):
-            self.write('.env', 'SUPER_ADMIN_USERNAME=a\nSUPER_ADMIN_PASSWORD=b\nUSER_USERNAME=c\nUSER_PASSWORD=d\n'
+            self.write(ENV_FILE, 'SUPER_ADMIN_USERNAME=a\nSUPER_ADMIN_PASSWORD=b\nUSER_USERNAME=c\nUSER_PASSWORD=d\n'
                                'LONELY_USERNAME=x\nBASE_URL=http://x\n# OLD_USERNAME=y\n')
             self.assertEqual(inspect(self.root)['roles']['from_env'], ['Super admin', 'User'])
 
@@ -501,7 +507,7 @@ def _self_test():
 
         def test_seed_and_env_roles_are_merged_without_repeats(self):
             self.write('.env-seed', 'ADMIN_USERNAME=a\nADMIN_PASSWORD=b\n')
-            self.write('.env', 'ADMIN_USERNAME=a\nADMIN_PASSWORD=b\nUSER_USERNAME=c\nUSER_PASSWORD=d\n')
+            self.write(ENV_FILE, 'ADMIN_USERNAME=a\nADMIN_PASSWORD=b\nUSER_USERNAME=c\nUSER_PASSWORD=d\n')
             self.assertEqual(inspect(self.root)['roles']['from_env'], ['Admin', 'User'])
 
         def test_env_files_report_presence_and_whether_git_ignores_them(self):
@@ -510,7 +516,7 @@ def _self_test():
             self.write('.env-seed', 'X=1\n')
             self.assertEqual(inspect(self.root)['env_files'], {
                 '.env-seed': {'exists': True, 'ignored': True},
-                '.env': {'exists': False, 'ignored': False},
+                ENV_FILE: {'exists': False, 'ignored': False},
                 '.auth/': {'exists': False, 'ignored': False}})
 
         def test_at_least_compares_versions_numerically(self):

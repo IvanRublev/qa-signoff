@@ -163,7 +163,7 @@ def _self_test():
                     {'id': 'roles', 'title': 'Roles', 'other': True, 'options': [{'value': 'Admin'}, {'value': 'User', 'checked': True}]},
                     {'id': 'env', 'title': 'Environments', 'options': [{'value': 'Desktop Chrome'}, {'value': 'iPhone 13'}]}]}))
                 master, slave = pty.openpty()
-                env = dict(os.environ, TERM='xterm', LINES='24', COLUMNS='80')
+                env = dict({k: os.environ[k] for k in ('PATH', 'HOME') if k in os.environ}, TERM='xterm', LINES='24', COLUMNS='80')
                 proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(opts), '--out', str(out)],
                                         stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
                 os.close(slave)

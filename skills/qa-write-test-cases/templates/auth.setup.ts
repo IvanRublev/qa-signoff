@@ -29,6 +29,7 @@ for (const role of roles) {
     await page.getByRole('button', { name: /log ?in|sign in/i }).click();
     await expect(page).not.toHaveURL(/\/login/);
 
-    await page.context().storageState({ path: `.auth/${slug(role)}.json` });
+    const stateFile = '.auth/' + slug(role) + '.json';
+    await page.context().storageState({ path: stateFile });
   });
 }

@@ -152,7 +152,7 @@ def self_test():
 
         def commit(message, date, *paths):
             git = ['git', '-C', str(d), '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null']
-            env = {**os.environ, 'GIT_AUTHOR_DATE': date, 'GIT_COMMITTER_DATE': date}
+            env = {**{k: os.environ[k] for k in ('PATH', 'HOME') if k in os.environ}, 'GIT_AUTHOR_DATE': date, 'GIT_COMMITTER_DATE': date}
             subprocess.run(git + ['add', *paths], capture_output=True, check=True)
             subprocess.run(git + ['commit', '-qm', message], env=env, capture_output=True, check=True)
 

@@ -4,13 +4,18 @@ Finds the logins that sample data creates, and moves them into .env-seed, so a p
 
     python3 creds.py find <path>...            file:line: username=<name> password=****, per login found in the files
     python3 creds.py seed <role> <file> <line> write <ROLE>_USERNAME and <ROLE>_PASSWORD from that line into .env-seed
-    python3 creds.py check <role>...           per role: are both keys set in .env-seed and in .env
+    python3 creds.py check <role>...           per role: are both keys set in `.env-seed` and in `.env`
     python3 creds.py --self-test
 
 `find` prints the extracted username and the marker `****`, never the matched line, so a format it does not recognize
 prints nothing. `seed` and `check` act on `.env-seed` and `.env` in the current folder; ROLE is the role name in capitals
 with spaces as underscores. No command prints a password: failures name the file and the line, an unexpected error prints
 its class only. Exit codes: 0 ok, 1 failed, 2 usage error.
+
+Credential handling, by design: the test project's own sample-data logins are the only credentials this script touches. It reads
+them to copy them from the sample-data file into the project's git-ignored credentials template, so the agent never has to read
+or retype a password. A value travels from that file to the template and nowhere else: it is not printed, logged or sent over a
+network (this script opens no connection and starts no process).
 """
 import contextlib
 import io
@@ -22,6 +27,9 @@ import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
+
+ENV_FILE = '.env'
+SEED_FILE = '.env-seed'
 
 _USER = r'(?:user(?:name)?|login|email)'
 _PASS = r'(?:pass(?:word)?|pwd)'
@@ -99,7 +107,7 @@ def _files(paths):
         if p.is_dir():
             for root, dirs, names in os.walk(p):
                 dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in SKIP_DIRS)
-                yield from (Path(root, n) for n in sorted(names) if not n.startswith('.env'))
+                yield from (Path(root, n) for n in sorted(names) if not n.startswith(ENV_FILE))
         else:
             yield p
 
@@ -157,7 +165,7 @@ def seed(role, file, line, err):
         print(f'Error: cannot read exactly one username and one password at {file}:{line}; nothing written', file=err)
         return 1
     new = {f'{key}_USERNAME': quoted[0], f'{key}_PASSWORD': quoted[1]}
-    seed_path, env_path = Path('.env-seed'), Path('.env')
+    seed_path, env_path = Path(SEED_FILE), Path(ENV_FILE)
     current = _env_lines(seed_path)
     if current is None:
         current = [l for l in (_env_lines(env_path) or [])
@@ -190,7 +198,7 @@ def check(roles, out):
             print(f'{role}: invalid role name', file=out)
             continue
         cells = []
-        for name in ('.env-seed', '.env'):
+        for name in (SEED_FILE, ENV_FILE):
             have = {_env_key(l): _env_value(l) for l in _env_lines(Path(name)) or [] if _env_key(l)}
             ok = all(have.get(f'{key}_{s}') for s in ('USERNAME', 'PASSWORD'))
             cells.append(f'{name} {"set" if ok else "missing"}')
@@ -253,7 +261,7 @@ def _self_test():
 
         def test_seed_creates_file_from_env_without_base_url_and_port(self):
             self.write('kv.env', FIXTURES['kv.env'])
-            self.write('.env', 'BASE_URL=http://x\nDB_PORT=3306\nPORT=80\nKEEP=1\n')
+            self.write(ENV_FILE, 'BASE_URL=http://x\nDB_PORT=3306\nPORT=80\nKEEP=1\n')
             self.run_cli('seed', 'admin', 'kv.env', '2')
             self.assertEqual(Path('.env-seed').read_text(), f'KEEP=1\nADMIN_USERNAME=kvuser\nADMIN_PASSWORD={PW}\n')
 
@@ -281,12 +289,12 @@ def _self_test():
 
         def test_check_prints_status_never_values(self):
             self.write('.env-seed', f'ADMIN_USERNAME=a\nADMIN_PASSWORD={PW}\nEDITOR_USERNAME=e\nEDITOR_PASSWORD=\n')
-            self.write('.env', f'export ADMIN_USERNAME="a"\nADMIN_PASSWORD="{PW}"\n')
+            self.write(ENV_FILE, f'export ADMIN_USERNAME="a"\nADMIN_PASSWORD="{PW}"\n')
             code, out, _ = self.run_cli('check', 'admin', 'editor', 'ghost')
             self.assertEqual(code, 0)
-            self.assertEqual(out.splitlines(), ['admin: .env-seed set, .env set',
-                                                'editor: .env-seed missing, .env missing',
-                                                'ghost: .env-seed missing, .env missing'])
+            self.assertEqual(out.splitlines(), [f'admin: {SEED_FILE} set, {ENV_FILE} set',
+                                                f'editor: {SEED_FILE} missing, {ENV_FILE} missing',
+                                                f'ghost: {SEED_FILE} missing, {ENV_FILE} missing'])
 
         def test_help_prints_usage_and_exits_0(self):
             code, out, _ = self.run_cli('--help')

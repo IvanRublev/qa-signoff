@@ -33,7 +33,7 @@
      - <only with a helper role: a crawled role other than the lead role> The <helper role> steps run in a second browser context: `const helper = await browser.newContext({ storageState: '<helper role's storageState path from the Playwright config>' })`, closed at the end of the test.
      - <only with logged-out steps besides the lead role's> The logged-out steps run in a second browser context with no session: `const guest = await browser.newContext({ storageState: { cookies: [], origins: [] } })`, closed at the end of the test. A plain `browser.newContext()` inherits the project's session. A UI login in it takes credentials from `process.env.<ROLE>_USERNAME` and `process.env.<ROLE>_PASSWORD`, as on the logged-out Session line.
      - <only when Projects lists some but not all of the role's environments> The first line of every test is `test.skip(!['<project>', …].includes(test.info().project.name), '<reason>')`.
-     - Do not edit the Playwright config or other test cases' test files.
+     - Do not edit the Playwright config or the test files of other test cases.
      ```
 
      Drop the lines marked "only …" when they don't apply, and replace every `<…>` with this test case's values.

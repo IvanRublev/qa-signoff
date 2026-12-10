@@ -48,18 +48,18 @@ function loadPlaywright(dir) {
     try { version = req(`${name}/package.json`).version; } catch { continue; }
     if (!versionAtLeast(version, MIN_PLAYWRIGHT)) {
       throw new SetupError(`${name} ${version} is installed; qa-browse-app needs ${MIN_PLAYWRIGHT} or newer\n` +
-        'Run: npm i -D @playwright/test@latest\nThen: npx playwright install chromium');
+        'Run: npm i -D @playwright/test@latest\nThen: npm exec -- playwright install chromium');
     }
     return { pw: req(name), version };
   }
   throw new SetupError(`no Playwright installed in ${path.resolve(dir)}\n` +
-    'Run: npm i -D @playwright/test@latest\nThen: npx playwright install chromium');
+    'Run: npm i -D @playwright/test@latest\nThen: npm exec -- playwright install chromium');
 }
 
 // The install that fixes a failed Chromium launch: the browser itself, or the host libraries it needs.
 function chromiumFix(message) {
   return /Host system is missing dependencies|error while loading shared libraries/.test(message)
-    ? 'Run: npx playwright install --with-deps chromium  (needs sudo on Linux)' : 'Run: npx playwright install chromium';
+    ? 'Run: npm exec -- playwright install --with-deps chromium  (needs root rights on Linux)' : 'Run: npm exec -- playwright install chromium';
 }
 
 async function check(dir) {
@@ -290,7 +290,7 @@ async function serve(dir) {
     s.idle = setTimeout(() => drop(name), IDLE_MS);
     if (args[0] === 'restart') return { ok: true, out: `restarted session ${name}` };
     const reply = await runCommand(s, args, stdin, env);
-    // device resets the session anyway, so a new one needs no warning there
+    // device resets the session anyway, so the new-session notice is skipped there
     if (fresh && args[0] !== 'device') reply.warn = [`started a new qa-browse-app session "${name}" (cookies, device and tabs reset)`, reply.warn];
     return reply;
   }
@@ -1295,9 +1295,9 @@ async function selfTest() {
     },
     'a missing-host-library launch error names the --with-deps install': async () => {
       assert.match(chromiumFix('browserType.launch:\n║ Host system is missing dependencies to run browsers. ║'),
-        /^Run: npx playwright install --with-deps chromium/);
+        /^Run: npm exec -- playwright install --with-deps chromium/);
       assert.match(chromiumFix('error while loading shared libraries: libnss3.so'), /--with-deps/);
-      assert.equal(chromiumFix('Executable doesn\'t exist at /x'), 'Run: npx playwright install chromium');
+      assert.equal(chromiumFix('Executable doesn\'t exist at /x'), 'Run: npm exec -- playwright install chromium');
     },
     'devices groups profiles by breakpoint without starting a daemon': async () => {
       await stopAll();
@@ -1798,7 +1798,7 @@ async function selfTest() {
       assert.equal(r.code, 2);
       assert.match(r.out, /^NEEDS_SETUP: no Playwright installed/);
       assert.match(r.out, /npm i -D @playwright\/test@latest/);
-      assert.match(r.out, /npx playwright install chromium/);
+      assert.match(r.out, /npm exec -- playwright install chromium/);
     },
     'check: Playwright below the minimum names the found version': async () => {
       const old = path.join(tmp, 'old');
@@ -1814,7 +1814,7 @@ async function selfTest() {
       const r = await run(['check'], { env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: path.join(tmp, 'none') } });
       assert.equal(r.code, 2);
       assert.match(r.out, /^NEEDS_SETUP: Playwright \S+ has no working Chromium/);
-      assert.match(r.out, /Run: npx playwright install chromium/);
+      assert.match(r.out, /Run: npm exec -- playwright install chromium/);
     },
   };
   let failed = 0;

@@ -44,7 +44,7 @@ Report each gap once, under the highest level it matches, and list the other rul
   - **CONFIG MISMATCH** (Main, Step 0.3) — spec/config Error: a `CONFIG:` line printed by `qa-write-test-cases`' `qa_projects.py check-config`, quoted verbatim; the user resolves it in the Playwright config or qa-spec.md's header;
   - **PROJECTS MISMATCH** and **TEST FILE MISMATCH** (E, Step 1.2): a test case that breaks the `qa-write-test-cases` Projects rule or Test file rule, so it would not run in exactly the environments its expected outcome is written for;
   - **EXCLUDED PAGE IN JOURNEY** (Main: Step 0.2's lint for Site Map route lines, Step 1.1 for Per-page guidance headings) — spec Error: a page marked `Excluded:` in the chain of a named journey, the case where `qa-write-test-cases` "Check the exclusions" stops. The user resolves it in qa-spec.md: remove the page's `Excluded:` line, change the journey's chain, or mark the journey `Excluded:` or `Deferred:`;
-  - **SPEC LINT** (Main, Step 0.2) — spec Error: a `defect` line printed by `qa-write-spec`'s `qa_spec.py`, quoted with its line number; the user resolves it in qa-spec.md. An `excluded-page` line is reported as EXCLUDED PAGE IN JOURNEY instead;
+  - **SPEC LINT** (Main, Step 0.2) — spec Error: a `defect` line printed by `qa-write-spec`'s qa_spec.py, quoted with its line number; the user resolves it in qa-spec.md. An `excluded-page` line is reported as EXCLUDED PAGE IN JOURNEY instead;
   - a spec seam, spec role, or spec-named feature with no code (from C / Step 0 / Step 1.4).
 - **Warning** — advisory:
   - **coverage limited by an absent role** — one per code role that no spec role maps to, stating how many behaviors it leaves unchecked; these are always listed **first** among Warnings (owned by C);
@@ -54,7 +54,7 @@ Report each gap once, under the highest level it matches, and list the other rul
   - uncovered deferred clause; conditional clause with "holds: unknown";
   - default-off feature (one per feature), page missing from the Site Map, action no page triggers, other-mode routes (from C);
   - UNTRACED or untraced-budget seam;
-  - **spec lint warning** (Main, Step 0.2): a `warning` line printed by `qa-write-spec`'s `qa_spec.py`, quoted with its line number;
+  - **spec lint warning** (Main, Step 0.2): a `warning` line printed by `qa-write-spec`'s qa_spec.py, quoted with its line number;
   - possible test case mismatch — verify at runtime; flaky by design;
   - scope creep (Main, from E's candidates); partially unmappable test case; time-dependent assert without pinned date/time (from E); subjective assert — one grouped Warning (from E); stale criteria hash — one grouped Warning (from E);
   - Journey/Interaction ratio outside the `qa-write-test-cases` Tier ratio, over non-Security, non-Performance test cases and excluding Journey-level test cases on out-of-scope journeys; **out-of-scope journey** (F, Terms): a Journey-level test case that walks one is extra, not journey coverage; a test case parented to one keeps its per-seam coverage and gets only a note on its Parent;
@@ -62,4 +62,4 @@ Report each gap once, under the highest level it matches, and list the other rul
 
 A behavior repeated across seams is one finding listing the seams; a cross-cutting clause gap is one finding per clause with a seam list. INFERRED findings are never Blockers or Errors. Anything in an exclusion clause is suppressed.
 
-**Tier check** (F): named journeys come from qa-spec.md's Journeys section. With no Journeys section, report the tier check as "not checkable — qa-spec.md has no Journeys section" instead of passing. A Journey-level test case walks the journey named in its `**Journey:** <J-ID>` field, comparing journey IDs numerically (`J01` = `J1`), as `qa-write-spec`'s `qa_spec.py` does; only when the field is absent, match its Act against the journey's Chain. Journey-tier security test cases (Terms) are not journeys. A journey's security test case is a Journey-tier security test case that walks the journey by the same match.
+**Tier check** (F): named journeys come from qa-spec.md's Journeys section. With no Journeys section, report the tier check as "not checkable — qa-spec.md has no Journeys section" instead of passing. A Journey-level test case walks the journey named in its `**Journey:** <J-ID>` field, comparing journey IDs numerically (`J01` = `J1`), as `qa-write-spec`'s qa_spec.py does; only when the field is absent, match its Act against the journey's Chain. Journey-tier security test cases (Terms) are not journeys. A journey's security test case is a Journey-tier security test case that walks the journey by the same match.
