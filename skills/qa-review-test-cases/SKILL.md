@@ -3,7 +3,7 @@ name: qa-review-test-cases
 description: Validate a QA test case backlog is mutually exclusive and collectively exhaustive against its qa-spec.md and the app code it maps to; needs the app's source code, and writes a report file plus a transcript file next to qa-spec.md. Use after qa-write-test-cases, before treating the backlog as ready, or when asked to review, audit, or check QA test cases for coverage gaps or overlap.
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.2.5
+version: 0.2.6
 ---
 
 # Review QA test cases
@@ -27,28 +27,9 @@ Read [`references/terms.md`](references/terms.md) before Step 1 — Page, Seam, 
 
 Main orchestrates; everything else runs in a fresh subagent with a self-contained prompt (input paths, the run's scratch folder and this subagent's scratch file name, app code path, role mapping, the relevant slice of seams/clauses/C's seam map, E's index where needed, for A and F the `qa-write-test-cases` OWASP checklist (step 4), for D only the `qa-write-test-cases` sections its batch's findings cite, `references/terms.md`, `references/finding-format.md`, and the subagent's own rules, all pasted in full). Each subagent writes its full output to a per-run scratch directory, named by its role — E.md (or E1.md, E2.md per backlog batch), C.md, `A<n>-<area>.md`, F.md, B.md (or `B<n>.md`), D.md (or `D<n>.md` per batch); Main writes its clause list, every one of its own `M-` findings from Step 0 through Step 4 (OWASP TARGET MISSED and confirmed scope creep included), and its Step 4 dedup merge record and `PS-NN` assignment to main-clauses.md — and returns a short summary plus the file path (Step 5 gathers these files into the transcript); it never edits qa-spec.md, the backlog, or app code.
 
-| Step | Runs in | Why |
-|---|---|---|
-| 0 — locate inputs, fail fast, lint the spec, check the Playwright config, map roles, declare unverifiable, ask about the app CLI, create the scratch folder | **Main** | Bad input must fail before any subagent spawns; role mapping feeds every subagent. |
-| 1.1 — split qa-spec.md into clauses, tags, exclusions | **Main** | Cheap, and every subagent prompt needs it. |
-| 1.2 — test case index | **Subagent E (fresh)** | Reads the whole backlog once; one shared mapping for A, B, F. Above ~60k tokens of backlog, one E per batch and Main concatenates the parts; a batch is a group of test case `.md` files made of whole todo.md Feature groups, each under ~60k tokens (a larger Feature group is a batch of its own). |
-| 1.3 — seam → code resolution, and code → spec Warnings (Step 2) | **Subagent C (fresh, parallel with E)** | One owner for the page/action definition: C builds the route-to-page map, resolves each seam to its entry points, and reports pages and roles the spec lacks. A receives only the in-scope slice of the map. |
-| Area assignment | **Main** | Groups seams for A using E's index and C's map. |
-| 1.4–1.9 — Coverage per seam, OWASP per seam | **Subagents A (fresh, one per area)** | Heavy code reading; one area per subagent keeps each context small. |
-| Cross-cutting clauses, OWASP per journey, tier check | **Subagent F (fresh)** | Concerns spanning seams or journeys get one owner. |
-| 3 — Overlap axis | **Subagent B (fresh)** | Reads the backlog files plus E's index; no code, no spec prose. Above ~60k tokens of backlog, one B per batch (as for E), each reaching other files through E's index and grep. |
-| Dedup pass, scope-creep confirmation | **Main** | After A and F return: merge duplicate findings and Product smells within the Coverage axis; confirm E's scope-creep candidates. |
-| Verification of the high-stakes findings above confidence 4: Blockers, EXPECTATION WRONG, Security findings, CONFIG / PROJECTS / TEST FILE MISMATCH | **Subagents D (fresh, batches)** | Independent re-check where a wrong finding costs most (Step 4). |
-| 5 — report | **Main** | Aggregate per axis, apply D's verdicts, levels, and confidences, label every other finding "not re-verified"; write the report file. |
+Read [`references/execution-layout.md`](references/execution-layout.md) before spawning any subagent — it holds the step table (what runs in Main or in which subagent, and why) and the return format of E, C, A, F, and B.
 
 **Order:** E and C in parallel → Main assigns areas → A (per area), B, F in parallel → Main dedup pass and scope-creep confirmation → D (per batch) → Main writes the report.
-
-**Return formats** (the scratch file's content; every finding and Product smell in the form of `references/finding-format.md`):
-- **E** — the test case index, one table row per test case: ID | Title | seam(s)×role(s) | lead/helper per role | attributes, verbatim | OWASP category (by substance, or —). Then its Errors and Warnings, and the scope-creep candidates.
-- **C** — the route map, one table row per seam or sub-seam: seam | entry points (page handler, then every action it triggers) | note (served by another seam's handler, split into sub-seams, or "seam has no code" with its Error ID). Then its Warnings (Step 2), coverage-limited ones first.
-- **A** — one `### <seam ID> <path>` section per seam or sub-seam of its area: behaviors, one row each: behavior | role(s) | quote | covering test cases or "none"; clauses: clause ID | covering test cases or uncovered part; depth per in-scope role and the seam's rating (Step 1.8); edge cases: edge case | applies (or reason not) | covering test cases; untraced dependencies; findings and Product smells. After the seams, its OWASP table: one row per seam, in the report's OWASP applicability shape (`references/report-template.md`).
-- **F** — clauses: clause ID | covering test cases or uncovered part, Cross-cutting layout clauses covered by environment projects marked so; its OWASP table: one row per named journey, in the report's OWASP applicability shape; tier check: one line per journey in the report's Journeys shape, or the "not checkable" line; then its findings and Product smells.
-- **B** — one Overlap finding per test case pair, citing the rule and quoting both test cases' asserts; then its shared-state interference Warnings.
 
 ## Step 0 — Locate inputs and set up
 
@@ -69,51 +50,17 @@ Read [`references/coverage-axis.md`](references/coverage-axis.md) before Step 1 
 
 ## Step 2 — Code → spec Warnings (Subagent C)
 
-1. Take the framework's resolved route listing when the stack offers one and Step 0 allowed running the app's CLI; C never asks the user. Otherwise search route, permission, and role definitions statically, including routes declared only in config.
-2. Fold every action into the page that triggers it (Terms). "Other mode" means only routes that no in-scope page calls.
-3. Diff pages against the Site Map, role mapping, and exclusions:
-   - a page missing from the Site Map → Warning, one per user flow (not per result page or wizard step); if guidance clauses name the page, the fix is "add to Site Map", otherwise "confirm intentional exclusion — mark the page `Excluded: <reason>` (`qa-write-spec` Exclusion grammar) if so";
-   - an action no page triggers → Warning;
-   - default-off routes → one grouped Warning noting the default;
-   - dev and debug routes → excluded unless the spec mentions them;
-   - global chrome present on every page (navbar widgets, favorites) → one pseudo-seam "every page";
-   - other-mode routes → one grouped Warning with an approximate count and path pattern;
-   - code roles no spec role maps to → the "coverage limited" Warnings (first in the list), quoting the role→permission map.
-4. A page missing from the Site Map never gets A-level findings.
+Read [`references/code-to-spec-warnings.md`](references/code-to-spec-warnings.md) before running Subagent C — it holds the route listing, folding, and diff rules; C's prompt carries them pasted in full.
 
 ## Step 3 — Overlap axis (Subagent B)
 
-Read the backlog files; use E's index only for seam identity. Compare within seam and Feature groups. Definitions:
-
-- **Angle** — the kind of asserted outcome (functional, boundary, negative, security, performance), taken from assertions, not the Type label.
-- **Arrange equivalence** — same roles, same data shape, same prior state.
-- **Overlap** — checked per assert; one test case's assert set contained in another's counts.
-- **Entry point** — how the user reaches a component; a render surface is not an entry point.
-
-Rules (all Errors):
-1. A Security or Performance check merged with another angle, in either direction; several OWASP categories in one test case.
-2. One test case holding checks that need different Arranges, whether the angles differ or not.
-3. A component reached from multiple entry points not split one test case per entry point.
-4. Duplicate or subset coverage on seam + role + angle + Arrange + OWASP category (category for security test cases only, Terms).
-
-Exemptions: parent/child journey re-checks; a control actor needed to attribute an absence check; test cases whose lead role is out of scope.
-
-Warning: **shared-state interference** — test cases that mutate global state (settings, permissions, throttling, lockout) without a run-alone or ordering constraint, naming the test cases whose outcome they can change.
+Read [`references/overlap-axis.md`](references/overlap-axis.md) before running Subagent B — it holds the definitions, the four Error rules, the exemptions, and the shared-state Warning; B's prompt carries them pasted in full.
 
 ## Step 4 — Dedup and verification
 
 **Dedup** (Main, after A and F): "no merge" governs the two axes, not duplicates within an axis. Key Coverage findings on their fingerprint (quoted code location + behavior); keep one finding listing every seam and every reporting subagent. Key priority-below-risk Warnings on test case ID. Merge Product smells on quoted code location the same way, then assign `PS-NN` IDs. Confirm scope creep for E's candidates.
 
-**Verification** (Subagents D): re-verify only the high-stakes findings — every Blocker and every Error marked "verify — possible Blocker", every EXPECTATION WRONG, every Security finding (Terms), and every CONFIG MISMATCH, PROJECTS MISMATCH, and TEST FILE MISMATCH; skip findings at confidence ≤4. Every other finding and Product smell goes into the report unverified, labelled "not re-verified". Batches of about 30 findings. D's inputs: `references/terms.md`, `references/finding-format.md`, the clause list with tags, E's index, the full text of the test cases its batch's findings cite plus grep access to the backlog files, C's route map, the merged OWASP table when the batch holds OWASP TARGET MISSED, only the `qa-write-test-cases` sections its batch's findings cite (such as the OWASP checklist and target, the Priority scale, the Projects rule, and the Test file rule), qa-spec.md, and the app code.
-- Coverage finding (a Blocker, a possible Blocker, or a missing OWASP test case): re-locate the quote, grep the backlog for covering Act/assert lines, check the level.
-- EXPECTATION WRONG: try to disprove it — re-locate the code, repeat the search for another code path producing the test case's outcome, check whether the test case's Arrange sets a runtime-read setting, and check declared defaults. CONFIRMED only at confidence ≥7; otherwise it becomes the Warning "possible test case mismatch — verify at runtime".
-- HEDGED ASSERT on a security test case: re-read the assert and confirm that the secure branch is the one to keep.
-- APP FAILS SECURITY TEST CASE and INSECURE BEHAVIOR, no test case: re-locate the code and confirm the protection is absent on the path (including framework-level protection enabled in config); for INSECURE BEHAVIOR, also grep the backlog for a test case asserting the secure outcome.
-- OWASP TARGET MISSED: recount the applicable and tested categories in the merged OWASP table (Step 1.5) and compare them with the `qa-write-test-cases` OWASP target.
-- CONFIG MISMATCH: re-run Step 0.3's config check.
-- PROJECTS MISMATCH, TEST FILE MISMATCH: re-read the test case's attributes and Test file rules block against qa-spec.md's header, its Environment differences, and the `qa-write-test-cases` Projects rule and Test file rule.
-
-D returns per finding: verdict (CONFIRMED / UNCERTAIN = "D could not settle it" / REFUTED), level (kept or changed, citing the rule), final confidence. Main applies all three: CONFIRMED raises confidence to at least 7; UNCERTAIN caps it at 6; REFUTED moves the finding to the appendix. Main then re-applies the confidence gates from `references/finding-format.md`: a CONFIRMED "verify — possible Blocker" becomes a Blocker; a Blocker capped at 6 becomes an Error marked "verify — possible Blocker". Every finding and Product smell D did not see keeps the level and confidence its subagent gave it, and the report labels it "not re-verified". Finally Main recomputes the COVERAGE counts (Terms, Covered).
+**Verification** (Subagents D): re-verify only the high-stakes findings. Read [`references/verification.md`](references/verification.md) before spawning D — it holds the finding list, D's inputs, the per-finding re-checks, and how Main applies D's verdicts.
 
 ## Step 5 — Report
 

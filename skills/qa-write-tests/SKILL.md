@@ -3,7 +3,7 @@ name: qa-write-tests
 description: Turn the test cases in test-cases/ into Playwright tests, one test file per test case, in one of three modes - sequential in this session, parallel with this agent's subagents, or, in Claude Code, parallel with a Kaizero fleet of Claude Code instances in tmux. The parallel modes run each agent on its own isolated app environment, which the qa-signoff-pro pack prepares; the skill checks for the pack, offers to get it, and falls back to sequential. Use when asked to write, implement, build or automate the tests for the QA test cases, or after qa-write-test-cases or qa-plan-tests produced a backlog.
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.1.24
+version: 0.1.26
 ---
 
 # Write tests: from test cases to Playwright tests
@@ -28,24 +28,11 @@ When a check fails, show the printed problems and recommend `qa-write-test-cases
 
 When a writing mode was already chosen earlier in this conversation, with its Kaizero install settled when it is Kaizero, go straight to that mode's section; steps 1 to 3 below are skipped.
 
-Otherwise settle the pack result by [`references/pro-detection.md`](references/pro-detection.md) and run `python3 <skill dir>/scripts/write_mode.py get --pro <result>`, with `<result>` that detection's `yes` or `no`, which reads the mode the user chose in an earlier run, saved in the test project's `.qa-signoff/` folder, and prints it only while it still works (the pack installed, the isolated-run instructions prepared, and for Kaizero its three commands installed), else `none: <cause>`; the cause names what to fix, and steps 1 to 3 below fix it. A printed mode is the chosen one: say it in one line and go straight to that mode's section; steps 1 to 3 below are skipped. The user asking to change the writing mode skips this lookup and starts at step 1.
+Otherwise settle the pack result by [`references/pro-detection.md`](references/pro-detection.md) and run `python3 <skill dir>/scripts/write_mode.py get --pro <result>`, with `<result>` that detection's `yes` or `no`, which reads the mode the user chose in an earlier run, saved in the test project's `.qa-signoff/` folder, and prints it only while it still works (the pack installed, the isolated-run instructions prepared, and for Kaizero its three commands installed), else `none: <cause>`; the cause names what to fix, and steps 1 to 3 below fix it. A printed mode is the chosen one: say it in one line and go straight to that mode's section; steps 1 to 3 (in the reference below) are skipped. The user asking to change the writing mode skips this lookup and starts at step 1.
 
 Track two facts through steps 1 and 2: **pro** (installed or declined) and **isolated** (instructions prepared or not).
 
-1. **Is `qa-signoff-pro` installed?** Detect it by [`references/pro-detection.md`](references/pro-detection.md).
-   - Installed: go to step 2.
-   - Missing: tell the user that `qa-signoff-pro` lets several agents write the backlog's test cases at the same time, up to 4.5x faster, with one example in hours: a run that takes 9 hours one test case after another finishes in about 2 hours. Name the work list's size `<N>` when it is known.
-
-     Then ask one question: get `qa-signoff-pro` now? On a yes, open `https://go.ivanrublev.com/get-qa-signoff-pro-sk-qwt` in the user's browser (`open` on macOS, `xdg-open` on Linux, `start` on Windows) and ask the user to say when it is installed; then check again. On a no, or when it is still missing after the user says it is installed, set pro to declined and go to **Sequential mode**.
-2. **Are the isolated-run instructions prepared?** They are prepared when the instruction file in the test project root has an `## Isolated runs` section. The instruction file is the one the harness reads on its own: CLAUDE.md in Claude Code, AGENTS.md, GEMINI.md or the Copilot instructions file in the `.github` folder in other harnesses.
-   - Prepared: go to step 3.
-   - Not prepared: congratulate the user on having `qa-signoff-pro`, say that now the isolated app environments can be prepared with the `qa-prepare-isolated-runs` skill, which puts an instruction file section, a database reset script and a database template into the project folder, and ask whether to run it. On a yes, run the skill, then check again; the section must exist now. On a no, tell the user plainly that the isolated-run instructions are missing, so parallel agents would affect each other's work through shared mutated application state, and that the run goes sequential; go to **Sequential mode**.
-3. **Pick the mode.** Kaizero runs Claude Code instances only, so its option appears only when this agent is Claude Code. Ask one question:
-   - in Claude Code, three options: **Kaizero in tmux** (recommended), **subagents of this agent**, **sequential**; when the user already declined the Kaizero install earlier in this conversation, only the last two;
-   - in any other agent, two options: **subagents of this agent** (offered when the agent can run subagents) and **sequential**.
-
-   Save the answer with `python3 <skill dir>/scripts/write_mode.py save kaizero|subagents|sequential`, then go to **Kaizero mode**, **Subagent mode** or **Sequential mode**
-   according to the answer.
+Before step 1, read [`references/writing-mode-steps.md`](references/writing-mode-steps.md): step 1 checks `qa-signoff-pro` (install offer), step 2 checks the isolated-run instructions, step 3 asks which mode to use and saves the answer, then goes to **Kaizero mode**, **Subagent mode** or **Sequential mode**.
 
 ## Commit before a parallel run
 
@@ -53,31 +40,7 @@ When `git status --porcelain` is not empty, stage only the files this skill wrot
 
 ## Kaizero mode
 
-[Kaizero](https://github.com/IvanRublev/kaizero) is a todo-list runner: it takes the lines of todo.md one at a time across several Claude Code (`claude`) instances, each in its own git worktree. It runs the harness, not the agents inside it, and supports Claude Code only.
-
-**Install** (from the Kaizero README; used by install and by upgrade). Prerequisites: `git`, `claude`, a runnable `flock` and `tmux` (macOS: `brew install flock tmux`; Linux: `flock` ships in util-linux, `tmux` comes from the package manager). `gh` and `jq` are needed only without `--local-merge`.
-- **Homebrew available** (`command -v brew` resolves): `brew install IvanRublev/tap/kaizero` to install, `brew upgrade IvanRublev/tap/kaizero` to upgrade. The formula installs `kaizero` and `kz-tmux` together.
-- **No Homebrew** (also a manual install on Linux): the user installs Kaizero by the Install section of its README, `https://github.com/IvanRublev/kaizero#install-for-the-claude-coding-agent`. Ask the user to open a separate Claude session, point it to that link to install Kaizero, and say here when done. The agent runs no install step.
-
-1. **Is Kaizero installed?** Run `command -v kaizero kz-tmux tmux`; all three must resolve.
-   - Missing: say this to the user:
-
-     > Kaizero runs several Claude Code instances at once on this backlog, in one tmux window:
-     > - **Each instance works in its own git worktree** of your repo, so parallel instances cannot overwrite each other's files.
-     > - **A fresh Claude Code session for every test case.** Kaizero restarts the session before its context degrades, so the fiftieth test gets the same care as the first.
-     > - **Merging and bookkeeping done for you.** Each finished test is merged into your main branch and ticked off in todo.md, so you review commits and watch the list shrink.
-
-     Then ask one question: install Kaizero? On a yes, install by the section above for the user's system: `brew install` for Homebrew, otherwise the user's separate Claude session. Done when `kaizero --version` prints a version and `command -v kz-tmux tmux` resolves. On a no, or when the install fails, ask whether to continue with the subagents of this agent; a yes goes to **Subagent mode**, a no goes to **Sequential mode**.
-   - Installed: go to step 2.
-2. **Is it the latest version?** The latest version is the newest tag: `git ls-remote --tags --sort=-v:refname https://github.com/IvanRublev/kaizero`, first `refs/tags/v<version>`. Compare it with `kaizero --version`. When the installed version is older, suggest the upgrade and, on a yes, run `brew upgrade IvanRublev/tap/kaizero` for a Homebrew install, or point to the README section above otherwise. Done when `kaizero --version` shows the latest version.
-3. **Suggest the fleet command.** `N` is `python3 <skill dir>/scripts/fleet.py cores`: the CPU cores minus 2, at least 2 (8 cores give 6). Kaizero commits on its own to the current branch and runs `claude` unattended with permissions auto-approved, so `git status --porcelain` must be empty first: apply the **Commit before a parallel run** rule above. Then say in one sentence that each instance runs with permissions auto-approved and merges into the current branch, and ask the user to confirm, unless the user already approved starting the fleet earlier in this run. Once confirmed, ask the user to run this in another terminal, outside this session, from the test project root, to watch the fleet work, and to say when it runs:
-
-   ```
-   kz-tmux N KAIZERO_LINK=node_modules,.env-seed kaizero ./<test cases folder>/todo.md --local-merge
-   ```
-4. **Monitor the progress.** When the user says the fleet runs, start `python3 <skill dir>/scripts/fleet.py watch <test cases folder>/todo.md` in the background and stream its lines into the chat, from the main session the user reads (in Claude Code, a Monitor on the command with `timeout_ms` 3600000, re-armed on expiry while the run lasts). Each line shows how many test cases are done, the test cases that just landed, the rate per hour and the estimated completion time. The chat already shows each Monitor line, so a progress line ends the turn with no text of yours. The script exits when no `[ ]` line is left; then go to **Finish**.
-
-The Claude Code sessions Kaizero starts build each test case by the **Write one test case** section, reached through the instruction file's isolated-run instructions.
+Before any Kaizero step, read [`references/kaizero-mode.md`](references/kaizero-mode.md): it holds the install and upgrade steps, the fleet command and the progress monitor. Its steps run in order; when it ends, go to **Finish**.
 
 ## Subagent mode
 
