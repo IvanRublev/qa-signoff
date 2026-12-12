@@ -3,7 +3,12 @@ name: qa-browse-app
 description: "Headless Chromium driven one command at a time, built on the test project's Playwright: open pages, snapshot the accessibility tree with clickable @e refs, log in, emulate a Playwright device, read cookies. Use when a QA skill (qa-write-spec) crawls an app, or to inspect or screenshot a live page."
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.2.5
+author: IvanRublev
+testingTypes: [e2e, exploratory]
+languages: [typescript]
+frameworks: [playwright]
+tags: [qa, playwright, test-cases, regression-testing, claude-code]
+version: 0.2.6
 ---
 
 `$B` stands for `node <skill dir>/scripts/qa-browse-app.mjs`, where `<skill dir>` is this skill's base directory, the folder holding this SKILL.md (the path this file was opened from, without `SKILL.md`; when that path is unknown, the folder a file search for the folder named `qa-browse-app` finds). Write it out in full in every command; it is not a shell variable to set. Run every `$B` command from the test project root: qa-browse-app loads Playwright from that project's `node_modules`. Every browser command takes `--session <name>`: `$B --session <name> <command> [args...]` (see Sessions).

@@ -1,9 +1,14 @@
 ---
 name: qa-plan-tests
-description: Plan the test cases for a web app from start to finish. Checks the folder is a git repository and a working Playwright project, collects every choice up front (roles, desktop and mobile environments, approvals) with checkbox menus, starts the project's own database and app server from its documentation with your approval, optionally loads its sample data and takes the role logins from it, then runs qa-write-spec, qa-write-test-cases and qa-review-test-cases unattended and applies the review report to the test cases. Use when asked to build a QA backlog or reviewed test cases for a site, or to set up regression coverage from scratch.
+description: Plan the test cases for a web app. Checks the folder is a git repository and a working Playwright project, collects every choice up front (roles, environments, approvals), starts the project's database and app server with your approval, optionally loads sample data, then runs qa-write-spec, qa-write-test-cases and qa-review-test-cases unattended and applies the review report. Use when asked to build a QA backlog or reviewed test cases for a site, or to set up regression coverage.
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.5.13
+author: IvanRublev
+testingTypes: [e2e, regression]
+languages: [typescript]
+frameworks: [playwright]
+tags: [qa, playwright, test-cases, regression-testing, claude-code]
+version: 0.5.14
 ---
 
 # Plan tests: from a live web app to reviewed test cases

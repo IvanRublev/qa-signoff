@@ -1,9 +1,14 @@
 ---
 name: qa-write-tests
-description: Turn the test cases in test-cases/ into Playwright tests, one test file per test case, in one of three modes - sequential in this session, parallel with this agent's subagents, or, in Claude Code, parallel with a Kaizero fleet of Claude Code instances in tmux. The parallel modes run each agent on its own isolated app environment, which the qa-signoff-pro pack prepares; the skill checks for the pack, offers to get it, and falls back to sequential. Use when asked to write, implement, build or automate the tests for the QA test cases, or after qa-write-test-cases or qa-plan-tests produced a backlog.
+description: Turn the test cases in test-cases/ into Playwright tests, one test file per test case, in one of three modes - sequential in this session, parallel with this agent's subagents, or parallel with a Kaizero fleet in tmux. The parallel modes need the qa-signoff-pro pack for isolated app environments; without it the skill falls back to sequential. Use when asked to write, implement or automate the tests for the QA test cases, or after qa-write-test-cases or qa-plan-tests produced a backlog.
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.1.26
+author: IvanRublev
+testingTypes: [e2e, regression]
+languages: [typescript]
+frameworks: [playwright]
+tags: [qa, playwright, test-cases, regression-testing, claude-code]
+version: 0.1.27
 ---
 
 # Write tests: from test cases to Playwright tests

@@ -3,7 +3,12 @@ name: qa-review-test-cases
 description: Validate a QA test case backlog is mutually exclusive and collectively exhaustive against its qa-spec.md and the app code it maps to; needs the app's source code, and writes a report file plus a transcript file next to qa-spec.md. Use after qa-write-test-cases, before treating the backlog as ready, or when asked to review, audit, or check QA test cases for coverage gaps or overlap.
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.2.6
+author: IvanRublev
+testingTypes: [e2e, regression]
+languages: [typescript]
+frameworks: [playwright]
+tags: [qa, playwright, test-cases, regression-testing, claude-code]
+version: 0.2.7
 ---
 
 # Review QA test cases

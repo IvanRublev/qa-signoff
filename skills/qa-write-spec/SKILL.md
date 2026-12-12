@@ -3,7 +3,12 @@ name: qa-write-spec
 description: "Crawl a live app per role to produce qa-spec.md, a QA-facing seam map — the basis for writing test cases later. Use when asked to map an app for QA, crawl a site per role, or write a QA spec before qa-write-test-cases."
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.3.9
+author: IvanRublev
+testingTypes: [e2e, exploratory]
+languages: [typescript]
+frameworks: [playwright]
+tags: [qa, playwright, test-cases, regression-testing, claude-code]
+version: 0.3.10
 ---
 
 This skill produces a QA spec.

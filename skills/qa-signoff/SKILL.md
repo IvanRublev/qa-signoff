@@ -1,9 +1,14 @@
 ---
 name: qa-signoff
-description: Entry point for QA sign-off of a web app. Reads where the test project stands, then runs the pipeline from scratch (crawl the app, write the spec and test cases, write the Playwright tests, run them) or, when the app changed, the change loop (re-crawl, update the affected test cases, rewrite their tests, run again and read the regressions). Adapts to the paid qa-signoff-pro pack when it is installed and offers it when it is not. Tells the user what to expect and what to do at each stage, and ends with what a sign-off consists of. Use when asked to QA, sign off, regression-test or release-check an app, to set up automated UI regression tests, or to re-check an app after changes.
+description: Entry point for QA sign-off of a web app. Reads where the test project stands, then runs the pipeline from scratch (crawl the app, write the spec, test cases and Playwright tests, run them) or, when the app changed, the change loop (re-crawl, update the affected test cases and tests, run again, read the regressions). Uses the paid qa-signoff-pro pack when installed. Use when asked to QA, sign off, regression-test or release-check an app, or to re-check it after changes.
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.1.42
+author: IvanRublev
+testingTypes: [e2e, regression]
+languages: [typescript]
+frameworks: [playwright]
+tags: [qa, playwright, test-cases, regression-testing, claude-code]
+version: 0.1.43
 ---
 
 # QA sign-off: from a web app to a signed-off release

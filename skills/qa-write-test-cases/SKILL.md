@@ -3,7 +3,12 @@ name: qa-write-test-cases
 description: "Turn a qa-spec.md from qa-write-spec (Site Map, guidance, and Journeys section) into a prioritized QA test case backlog. Use when asked to plan what to test, scope QA coverage for a site, or write test cases from a QA spec — before any test code exists — or to update the backlog after qa-spec.md changed. Methodology: Google Testing Standards (https://abseil.io/resources/swe-book) + OWASP Top 10:2025 (https://top10.owasp.org/2025/), adapted from daymade/claude-code-skills' qa-expert skill."
 copyright: Ivan Rublev 2026
 license: Apache-2.0
-version: 0.5.7
+author: IvanRublev
+testingTypes: [e2e, regression]
+languages: [typescript]
+frameworks: [playwright]
+tags: [qa, playwright, test-cases, regression-testing, claude-code]
+version: 0.5.8
 ---
 
 # QA spec → QA test case backlog
